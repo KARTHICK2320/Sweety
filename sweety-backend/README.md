@@ -48,7 +48,7 @@ Every API error is JSON: `{ "message": "..." }`. Unknown routes return JSON 404.
 
 2. In this `sweety-backend` folder, copy `.env.example` to `.env`. Put your local PostgreSQL password into both connection URLs. Keep `TEST_DATABASE_URL` pointed at `sweety_test`, not `sweety`. Set a private random `JWT_SECRET`; do not commit `.env`.
 
-3. From the `sweety-backend` folder, install packages and create/seed the database:
+3. From the `sweety-backend` folder, install packages, initialize the schema, then seed the database. **Always run `db:init` before `db:seed` on a fresh database.** The seed script inserts the demo user into the existing `users` table and does not create the schema itself.
 
    ```powershell
    npm install

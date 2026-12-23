@@ -41,7 +41,9 @@ notepad .env
 
 Set `DATABASE_URL` to the `sweety` database and `TEST_DATABASE_URL` to `sweety_test`. Replace `replace_me` with your local PostgreSQL password and set `JWT_SECRET` to a long private value. Keep `.env` local; it is ignored by Git. The other values in `.env.example` are suitable local defaults.
 
-Create the schema and seed the demo account and sample readings:
+On a fresh database, run `db:init` first. The seed script requires the `users` and `readings` tables created by that step; running `db:seed` before initialization fails with `relation "users" does not exist`.
+
+Create the schema and seed the demo account and sample readings in this order:
 
 ```powershell
 npm run db:init
