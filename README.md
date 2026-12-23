@@ -1,51 +1,125 @@
-# Sweety Blood Glucose Tracker
+# Sweety – Blood Glucose Tracker
 
-Frontend demonstration for the Kenpath Junior Full Stack Developer assignment. The app uses React, JavaScript, Vite, React Router, CSS and Lucide React icons. It has no backend or database.
+Sweety is a full-stack demonstration project for the Kenpath Junior Full Stack Developer assignment. It records glucose readings by date and time slot and summarizes them in Daily, Month-to-date, Previous Month, and custom date-range reports.
 
-## Run locally
+## Technology stack
 
-1. Install Node.js (version 20.19+ or 22.12+).
-2. From this folder, install dependencies:
+- Frontend: React, JavaScript, Vite, React Router, CSS, Lucide React
+- Backend: Node.js, Express, PostgreSQL (`pg` with parameterized SQL), bcryptjs, JWT
+- Tests: Node.js test runner and Vitest for the frontend; Jest and Supertest for the backend
 
-   ```bash
-   npm install
-   ```
+For PowerShell commands to open and locate frontend components, see [the component command-line reference](./sweety-frontend/COMPONENT-CLI-REFERENCE.md).
 
-3. Start the development server:
+## Prerequisites
 
-   ```bash
-   npm run dev
-   ```
+- Node.js 20.19+ or 22.12+ (the frontend uses Vite 8)
+- npm
+- PostgreSQL running locally
+- pgAdmin 4 or SQL Shell (psql) to create databases
 
-4. Open the local URL printed by Vite.
+## Create the PostgreSQL databases
 
-## Finding and editing components
+Connect to your local PostgreSQL server in pgAdmin and open Query Tool while connected to the default `postgres` database. Create one application database and a separate test database:
 
-See [Component command-line reference](./COMPONENT-CLI-REFERENCE.md) for PowerShell commands to open each page and component directly, and to find its styles or behavior.
+```sql
+CREATE DATABASE sweety;
+CREATE DATABASE sweety_test;
+```
+
+The test suite clears data from `sweety_test` between tests. Do not point `TEST_DATABASE_URL` at a database whose data you need to keep.
+
+## Configure and run the backend
+
+From the repository root, install backend dependencies, make a private environment file, and open it for editing:
+
+```powershell
+cd sweety-backend
+npm install
+Copy-Item .env.example .env
+notepad .env
+```
+
+Set `DATABASE_URL` to the `sweety` database and `TEST_DATABASE_URL` to `sweety_test`. Replace `replace_me` with your local PostgreSQL password and set `JWT_SECRET` to a long private value. Keep `.env` local; it is ignored by Git. The other values in `.env.example` are suitable local defaults.
+
+Create the schema and seed the demo account and sample readings:
+
+```powershell
+npm run db:init
+npm run db:seed
+```
+
+Start the API server:
+
+```powershell
+npm run dev
+```
+
+The backend listens at `http://localhost:3000` by default. Keep this terminal open while using the API. Stop it with Ctrl+C.
+
+## Install and run the frontend
+
+Open a second terminal at the repository root:
+
+```powershell
+cd sweety-frontend
+npm install
+npm run dev
+```
+
+Open the Vite URL printed in the terminal, normally `http://localhost:5173`.
 
 ## Demo login
 
+The backend seed account is:
+
 - Email: `demo@sweety.app`
-- Password: `sweety123`
+- Password: `demo1234`
 
-Register starts a local demonstration session. The Login page also accepts the demo account above. Session and readings data are stored in browser local storage for demonstration only; authentication is not secure and does not provide server-side user isolation. Passwords entered during Register are not persisted in browser storage.
+The current frontend still uses local demo authentication and its mock Login accepts `sweety123`. It is not wired to the backend JWT flow yet; see Notes below.
 
-## Frontend behavior
+## API endpoints
 
-- Readings page supports date selection and add, edit and delete interactions.
-- A day allows one reading in each of the four assignment slots, with no more than four readings.
-- Values must be whole numbers from 40 to 600 mg/dl. Future dates are rejected.
-- Reports show daily, month-to-date and previous calendar month highest, lowest, average and count. The daily report lists each reading.
-- The report date can be changed to inspect another day and its associated periods.
+Protected endpoints require `Authorization: Bearer <token>`. Dates are sent as `YYYY-MM-DD`. API errors use JSON `{ "message": "..." }`; unknown routes return a JSON 404.
 
-## Notes and future improvements
+| Method and path | Request / behavior | Success response |
+|---|---|---|
+| `POST /auth/register` | JSON `{name,email,password}`; password minimum is 8 characters | `201 {token,user:{id,name,email}}` |
+| `POST /auth/login` | JSON `{email,password,remember?}` | `200 {token,user:{id,name,email}}` |
+| `GET /health` | Public health check | `{status:"ok"}` |
+| `GET /readings` | Protected; optional `date`, `from`, and `to` filters. With no pagination parameters it returns all matching user readings as a plain array. | `[{id,date,slot,value}]` |
+| `GET /readings?page=1&limit=20` | Protected; optional filters also work. Limit range is 1–100; stable order is date descending, slot ascending, then ID ascending. | `{data:[...],page,limit,total,totalPages}` |
+| `POST /readings` | Protected; JSON `{date,slot,value}` | `201 {id,date,slot,value}` |
+| `PUT /readings/:id` | Protected; JSON `{date,slot,value}` | `200 {id,date,slot,value}` |
+| `DELETE /readings/:id` | Protected | `204` with no response body |
+| `GET /reports?date=YYYY-MM-DD` | Protected; date is optional and defaults to today in `APP_TIMEZONE`. | `{daily,monthToDate,previousMonth}` |
+| `GET /reports/range?from=YYYY-MM-DD&to=YYYY-MM-DD` | Protected; inclusive dates, maximum 366 days. | `{from,to,highest,lowest,average,count,readings}` |
 
-- This phase uses realistic mock readings and browser local storage only.
-- A production version needs the assignment's Express API, PostgreSQL constraints, bcrypt password hashing and server-side ownership checks. Those are outside this frontend phase.
-- The assignment specifies Asia/Kolkata for judging “today”; the frontend uses that time zone for the future-date limit.
+Reading and report data are scoped to the authenticated user. Reading slots are returned as `Morning (fasting)`, `After breakfast`, `After lunch`, or `After dinner`. Summary reports return `highest`, `lowest`, `average`, and `count`; empty periods have a zero count and null summary values.
 
-## Checks
+## Tests and production build
 
-Run the focused validation and report calculation checks with `npm test`, and create a production build with `npm run build`.
+Run frontend tests and create its production build from `sweety-frontend`:
 
-This repository currently contains only the frontend. Backend-side validation, Express, PostgreSQL, bcrypt, server-side authentication, and database ownership checks are not implemented.
+```powershell
+cd sweety-frontend
+npm test
+npm run build
+```
+
+Run backend integration and date-range tests from `sweety-backend` after configuring both database URLs:
+
+```powershell
+cd sweety-backend
+npm test
+```
+
+Backend tests initialize the schema and clear tables in `sweety_test`; they do not use the `sweety` application database.
+
+## Notes and assumptions
+
+- `APP_TIMEZONE` defaults to `Asia/Kolkata`; the backend uses it to decide what “today” means.
+- Registration requires a password of at least 8 characters, matching the existing frontend form.
+- PostgreSQL stores time slots as integers 0–3; the API uses the four readable slot strings listed above.
+- API dates are plain `YYYY-MM-DD` strings. The database stores them as PostgreSQL `DATE` values and the API returns the same string format.
+- The frontend currently uses local demo authentication and browser-stored mock readings. It does not store or send the backend JWT, and its mock Login password is `sweety123`, while the backend seed password is `demo1234`. The custom-range report request also does not send a token. Therefore the existing frontend is not yet fully integrated with this backend; backend protected endpoints correctly require authentication.
+- With more time, I would connect the existing frontend authentication and reading/report services to the API, then verify the integrated flow in a browser. I would also add deployment configuration and security review for production use.

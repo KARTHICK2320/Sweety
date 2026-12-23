@@ -34,6 +34,7 @@ export default function Login() {
         {/* This is the Sweety brand and Login heading. */}
         <Link className="brand auth-brand" to="/login"><span className="brand-mark"><Activity size={20} aria-hidden="true" /></span><span>Sweety</span></Link>
         <div className="auth-intro"><h1>Login</h1><p>View and manage your readings.</p></div>
+        {location.state?.sessionError && <p className="validation-error auth-error" role="alert">{location.state.sessionError}</p>}
         {/* This is the Login form with email, password, and validation feedback. */}
         <form className="auth-form" onSubmit={handleLogin} noValidate>
           <div className="form-field"><label htmlFor="login-email">Email address</label><div className="input-with-icon"><Mail size={18} aria-hidden="true" /><input id="login-email" type="email" autoComplete="email" value={email} onChange={(event) => { setEmail(event.target.value); setErrorMessage(''); }} placeholder="you@example.com" aria-invalid={Boolean(errorMessage)} /></div></div>
