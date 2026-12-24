@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateReport, getTodayDateInIndia, validateGlucoseValue, validateReading } from '../src/data/mockReadings.js';
+import { calculateReport, getTodayDateInIndia, validateGlucoseValue, validateReading } from '../src/data/readingData.js';
 
-test('validates required, whole-number, and range rules for glucose values', () => {
+test('validates required, whitespace, whole-number, and range rules for glucose values', () => {
   assert.equal(validateGlucoseValue(''), 'Please enter a glucose value.');
-  assert.equal(validateGlucoseValue(100.5), 'Value must be between 40 and 600 mg/dl.');
+  assert.equal(validateGlucoseValue('   '), 'Please enter a glucose value.');
+  assert.equal(validateGlucoseValue(null), 'Please enter a glucose value.');
+  assert.equal(validateGlucoseValue(undefined), 'Please enter a glucose value.');
+  assert.equal(validateGlucoseValue('abc'), 'Value must be between 40 and 600 mg/dl.');
+  assert.equal(validateGlucoseValue(120.5), 'Value must be between 40 and 600 mg/dl.');
   assert.equal(validateGlucoseValue(39), 'Value must be between 40 and 600 mg/dl.');
   assert.equal(validateGlucoseValue(601), 'Value must be between 40 and 600 mg/dl.');
   assert.equal(validateGlucoseValue(40), '');

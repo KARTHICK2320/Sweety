@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiRequestError, expiredSessionMessage, getJson, reportLoadErrorMessage } from '../src/services/api.js';
+import { ApiRequestError, expiredSessionMessage, getJson, serverUnavailableMessage } from '../src/services/api.js';
 
 function createJsonResponse({ status = 200, ok = true, contentType = 'application/json', body = {} } = {}) {
   return {
@@ -20,11 +20,11 @@ test('reads JSON only when the response is successful and JSON content is return
 test('uses the friendly retry error for network failures and non-JSON responses', async () => {
   await assert.rejects(
     getJson('/reports/range', {}, async () => { throw new Error('network detail'); }),
-    (error) => error.message === reportLoadErrorMessage && error.retryable,
+    (error) => error.message === serverUnavailableMessage && error.retryable,
   );
   await assert.rejects(
     getJson('/reports/range', {}, async () => createJsonResponse({ contentType: 'text/html' })),
-    (error) => error.message === reportLoadErrorMessage && error.retryable,
+    (error) => error.message === serverUnavailableMessage && error.retryable,
   );
 });
 

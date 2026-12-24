@@ -4,7 +4,7 @@ export const readingSlots = ['Morning (fasting)', 'After breakfast', 'After lunc
 
 export function validateReadingFields(payload, todayDate) {
   const rawValue = payload?.value;
-  if (rawValue === undefined || rawValue === null || (typeof rawValue === 'string' && !rawValue.trim()) || !Number.isFinite(Number(rawValue))) {
+  if (rawValue === undefined || rawValue === null || (typeof rawValue === 'string' && !rawValue.trim())) {
     return { error: 'Please enter a glucose value.' };
   }
 

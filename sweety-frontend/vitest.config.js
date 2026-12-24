@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    include: ['tests/**/*.rtl.test.jsx'],
+    include: ['tests/**/*.rtl.test.jsx', 'tests/apiAuth.test.js'],
     setupFiles: ['./tests/setup.js'],
     clearMocks: true,
   },

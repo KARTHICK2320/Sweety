@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatReportDateRange, getRangeLengthInDays, isValidRangeReport, normalizeRangeReport, sortReportReadings, validateReportRange } from '../src/data/reportRange.js';
-import { readingSlots } from '../src/data/mockReadings.js';
+import { readingSlots } from '../src/data/readingData.js';
 
 test('validates missing or invalid dates before other range errors', () => {
   assert.deepEqual(validateReportRange('', '', '2026-12-31'), {

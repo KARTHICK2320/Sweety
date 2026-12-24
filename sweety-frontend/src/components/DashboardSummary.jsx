@@ -1,7 +1,7 @@
 // This is the dashboard summary, quick report links, and monthly progress area.
 import { Activity, ArrowRight, ArrowUp, ArrowDown, CalendarDays, ChartNoAxesColumn, Hash } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { calculateReport } from '../data/mockReadings.js';
+import { calculateReport } from '../data/readingData.js';
 import MonthlyProgress from './MonthlyProgress.jsx';
 
 const summaryMetrics = [

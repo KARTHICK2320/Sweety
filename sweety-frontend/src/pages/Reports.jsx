@@ -1,15 +1,14 @@
 // This is the Reports page. It displays the required reports and a custom date range.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
 import ReportCard from '../components/ReportCard.jsx';
 import ReportReadingList from '../components/ReportReadingList.jsx';
 import MonthToDateChart from '../components/MonthToDateChart.jsx';
-import useReadings from '../hooks/useReadings.js';
-import { calculateReport, getTodayDateInIndia, readingSlots } from '../data/mockReadings.js';
-import { getMonthDateBounds, getMonthRange, getPreviousMonthValue } from '../data/reportMonths.js';
+import { getTodayDateInIndia, readingSlots } from '../data/readingData.js';
+import { getMonthRange, getPreviousMonthValue } from '../data/reportMonths.js';
 import { formatReportDateRange, isValidRangeReport, normalizeRangeReport, sortReportReadings, validateReportRange } from '../data/reportRange.js';
-import { ApiRequestError, expiredSessionMessage, getJson, reportLoadErrorMessage } from '../services/api.js';
+import { ApiRequestError, getRangeReport, getReadings, getReports, reportLoadErrorMessage } from '../services/api.js';
 import usePageTitle from '../hooks/usePageTitle.js';
 
 function formatShortDate(dateString) {
@@ -32,17 +31,14 @@ function getEmptyReport() {
   return { highest: null, lowest: null, average: null, count: 0 };
 }
 
-function getRangeReportUrl(fromDate, toDate) {
-  return `/reports/range?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`;
-}
-
 export default function Reports() {
   const location = useLocation();
-  const navigate = useNavigate();
   usePageTitle('Reports');
-  const { readings } = useReadings();
   const todayDate = getTodayDateInIndia();
   const [selectedDate, setSelectedDate] = useState(todayDate);
+  const [reportData, setReportData] = useState({ daily: null, monthToDate: null, previousMonth: null, monthToDateReadings: [] });
+  const [reportRequestState, setReportRequestState] = useState({ loading: true, error: '', retryable: false });
+  const [reportRetryCount, setReportRetryCount] = useState(0);
   const [rangeFromDate, setRangeFromDate] = useState('');
   const [rangeToDate, setRangeToDate] = useState('');
   const [rangeValidationErrors, setRangeValidationErrors] = useState({});
@@ -50,14 +46,8 @@ export default function Reports() {
   const [rangeReportState, setRangeReportState] = useState({ status: 'idle', report: null, error: '', retryable: false });
   const rangeRequestController = useRef(null);
 
-  const reportData = useMemo(() => {
-    const dailyReadings = readings.filter((reading) => reading.date === selectedDate).sort((first, second) => readingSlots.indexOf(first.slot) - readingSlots.indexOf(second.slot));
-    const monthToDateReadings = readings.filter((reading) => reading.date >= getMonthStart(selectedDate) && reading.date <= selectedDate);
-    const previousMonthValue = getPreviousMonthValue(selectedDate);
-    const previousMonthBounds = getMonthDateBounds(previousMonthValue);
-    const previousMonthReadings = readings.filter((reading) => reading.date >= previousMonthBounds.rangeStart && reading.date <= previousMonthBounds.rangeEnd);
-    return { dailyReadings, monthToDateReadings, previousMonthReadings, previousMonthValue };
-  }, [readings, selectedDate]);
+  const previousMonthValue = getPreviousMonthValue(selectedDate);
+  const emptyReport = { highest: null, lowest: null, average: null, count: 0 };
 
   const sortedRangeReadings = useMemo(() => {
     if (!rangeReportState.report?.readings) return [];
@@ -71,6 +61,23 @@ export default function Reports() {
 
   useEffect(() => () => rangeRequestController.current?.abort(), []);
 
+  useEffect(() => {
+    const abortController = new AbortController();
+    setReportRequestState({ loading: true, error: '', retryable: false });
+    Promise.all([
+      getReports(selectedDate, abortController.signal),
+      getReadings({ from: getMonthStart(selectedDate), to: selectedDate, signal: abortController.signal }),
+    ]).then(([reports, monthToDateReadings]) => {
+      if (abortController.signal.aborted) return;
+      setReportData({ ...reports, monthToDateReadings });
+      setReportRequestState({ loading: false, error: '', retryable: false });
+    }).catch((error) => {
+      if (abortController.signal.aborted || error.name === 'AbortError') return;
+      setReportRequestState({ loading: false, error: error.message || reportLoadErrorMessage, retryable: Boolean(error.retryable) });
+    });
+    return () => abortController.abort();
+  }, [selectedDate, reportRetryCount]);
+
   async function fetchCustomRangeReport(fromDate, toDate) {
     rangeRequestController.current?.abort();
     const abortController = new AbortController();
@@ -79,7 +86,7 @@ export default function Reports() {
     setRangeReportState({ status: 'loading', report: null, error: '', retryable: false });
 
     try {
-      const responseData = await getJson(getRangeReportUrl(fromDate, toDate), { signal: abortController.signal });
+      const responseData = await getRangeReport(fromDate, toDate, abortController.signal);
       const normalizedReport = normalizeRangeReport(responseData);
       if (!isValidRangeReport(normalizedReport, readingSlots)) {
         throw new ApiRequestError(reportLoadErrorMessage, { retryable: false });
@@ -87,10 +94,6 @@ export default function Reports() {
       setRangeReportState({ status: 'success', report: normalizedReport, error: '', retryable: false });
     } catch (error) {
       if (error.name === 'AbortError') return;
-      if (error.status === 401) {
-        navigate('/login', { replace: true, state: { sessionError: expiredSessionMessage } });
-        return;
-      }
       const requestError = error instanceof ApiRequestError
         ? error
         : new ApiRequestError(reportLoadErrorMessage, { retryable: false });
@@ -117,6 +120,10 @@ export default function Reports() {
 
   function handleCustomRangeRetry() {
     if (submittedRange) fetchCustomRangeReport(submittedRange.from, submittedRange.to);
+  }
+
+  function handleReportsRetry() {
+    setReportRetryCount((currentCount) => currentCount + 1);
   }
 
   function handleReportDateChange(event) {
@@ -149,9 +156,11 @@ export default function Reports() {
 
       {/* These three report cards retain the assignment's default behavior. */}
       <div className="reports-grid">
-        <ReportCard id="daily-report" title="Daily Report" description={formatShortDate(selectedDate)} report={calculateReport(reportData.dailyReadings)} readings={reportData.dailyReadings} showDailyList />
-        <ReportCard id="month-to-date-report" title="Month-to-date Report" description={formatMonthToDateRange(selectedDate)} report={calculateReport(reportData.monthToDateReadings)} readings={reportData.monthToDateReadings} showCount={false} summaryContent={<MonthToDateChart readings={reportData.monthToDateReadings} selectedDate={selectedDate} />} />
-        <ReportCard id="monthly-report" title="Previous Month" description={getMonthRange(reportData.previousMonthValue)} report={calculateReport(reportData.previousMonthReadings)} readings={reportData.previousMonthReadings} />
+        <ReportCard id="daily-report" title="Daily Report" description={formatShortDate(selectedDate)} report={reportData.daily || emptyReport} readings={reportData.daily?.readings || []} showDailyList loading={reportRequestState.loading} error={reportRequestState.error} onRetry={reportRequestState.retryable ? handleReportsRetry : undefined} />
+        <ReportCard id="month-to-date-report" title="Month-to-date Report" description={formatMonthToDateRange(selectedDate)} report={reportData.monthToDate || emptyReport} readings={reportData.monthToDateReadings} loading={reportRequestState.loading} error={reportRequestState.error} onRetry={reportRequestState.retryable ? handleReportsRetry : undefined}>
+          <MonthToDateChart readings={reportData.monthToDateReadings} selectedDate={selectedDate} />
+        </ReportCard>
+        <ReportCard id="monthly-report" title="Previous Month" description={getMonthRange(previousMonthValue)} report={reportData.previousMonth || emptyReport} loading={reportRequestState.loading} error={reportRequestState.error} onRetry={reportRequestState.retryable ? handleReportsRetry : undefined} />
       </div>
 
       {/* This custom date-range report uses the existing report-card and stat layout. */}

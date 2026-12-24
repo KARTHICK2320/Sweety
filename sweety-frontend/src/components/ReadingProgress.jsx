@@ -1,6 +1,6 @@
 // This is the Today's Tracker panel with the reading count and progress bar.
 import { useEffect, useState } from 'react';
-import { calculateReadingProgress } from '../data/mockReadings.js';
+import { calculateReadingProgress } from '../data/readingData.js';
 
 export default function ReadingProgress({ readingCount, title }) {
   const progressPercentage = calculateReadingProgress(readingCount);

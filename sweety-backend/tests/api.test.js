@@ -90,7 +90,8 @@ describe('authentication', () => {
 describe('reading validation and CRUD', () => {
   test.each([
     ['', 'Please enter a glucose value.'],
-    ['abc', 'Please enter a glucose value.'],
+    ['   ', 'Please enter a glucose value.'],
+    ['abc', 'Value must be between 40 and 600 mg/dl.'],
     [39, 'Value must be between 40 and 600 mg/dl.'],
     [601, 'Value must be between 40 and 600 mg/dl.'],
     [120.5, 'Value must be between 40 and 600 mg/dl.'],

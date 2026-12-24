@@ -1,6 +1,7 @@
-// This checks the demo session before showing a protected page.
+// This checks the stored auth token before showing a protected page.
 import { Navigate } from 'react-router-dom';
+import { getStoredToken } from '../services/api.js';
 
 export default function ProtectedRoute({ children }) {
-  return localStorage.getItem('sweety-demo-user') ? children : <Navigate to="/login" replace />;
+  return getStoredToken() ? children : <Navigate to="/login" replace />;
 }

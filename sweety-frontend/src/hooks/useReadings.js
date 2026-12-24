@@ -1,38 +1,63 @@
-// This hook loads and updates the demo readings in browser storage.
-import { useState } from 'react';
-import { initialReadings } from '../data/mockReadings.js';
+// This hook loads the selected date and month-to-date readings from the API.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createReading as createReadingRequest, deleteReading as deleteReadingRequest, getReadings, updateReading as updateReadingRequest } from '../services/api.js';
 
-function loadReadings(storageKey, isDemoAccount) {
-  try {
-    const savedReadings = localStorage.getItem(storageKey);
-    return savedReadings ? JSON.parse(savedReadings) : isDemoAccount ? initialReadings : [];
-  } catch {
-    return isDemoAccount ? initialReadings : [];
+export default function useReadings(selectedDate) {
+  const [readings, setReadings] = useState([]);
+  const [monthToDateReadings, setMonthToDateReadings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const requestController = useRef(null);
+
+  const refreshReadings = useCallback(async (date = selectedDate) => {
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
+    const monthStart = `${date.slice(0, 7)}-01`;
+    setLoading(true);
+    setError('');
+
+    try {
+      const [dailyReadings, currentMonthReadings] = await Promise.all([
+        getReadings({ date, signal: controller.signal }),
+        getReadings({ from: monthStart, to: date, signal: controller.signal }),
+      ]);
+      if (requestController.current === controller) {
+        setReadings(dailyReadings);
+        setMonthToDateReadings(currentMonthReadings);
+      }
+      return dailyReadings;
+    } catch (requestError) {
+      if (requestError.name !== 'AbortError' && requestController.current === controller) setError(requestError.message);
+      throw requestError;
+    } finally {
+      if (requestController.current === controller) setLoading(false);
+    }
+  }, [selectedDate]);
+
+  useEffect(() => {
+    setReadings([]);
+    setMonthToDateReadings([]);
+    refreshReadings(selectedDate).catch(() => {});
+    return () => requestController.current?.abort();
+  }, [refreshReadings, selectedDate]);
+
+  async function addReading(reading) {
+    const savedReading = await createReadingRequest(reading);
+    await refreshReadings(reading.date);
+    return savedReading;
   }
-}
 
-export default function useReadings() {
-  const signedInUser = JSON.parse(localStorage.getItem('sweety-demo-user') || '{"email":"demo@sweety.app"}');
-  const storageKey = `sweety-mock-readings:${signedInUser.email.toLowerCase()}`;
-  const isDemoAccount = signedInUser.email.toLowerCase() === 'demo@sweety.app';
-  const [readings, setReadings] = useState(() => loadReadings(storageKey, isDemoAccount));
-
-  function saveReadings(nextReadings) {
-    setReadings(nextReadings);
-    localStorage.setItem(storageKey, JSON.stringify(nextReadings));
+  async function updateReading(reading) {
+    const savedReading = await updateReadingRequest(reading);
+    await refreshReadings(reading.date);
+    return savedReading;
   }
 
-  function addReading(reading) {
-    saveReadings([...readings, { ...reading, id: crypto.randomUUID() }]);
+  async function removeReading(readingId) {
+    await deleteReadingRequest(readingId);
+    await refreshReadings();
   }
 
-  function updateReading(updatedReading) {
-    saveReadings(readings.map((reading) => reading.id === updatedReading.id ? updatedReading : reading));
-  }
-
-  function deleteReading(readingId) {
-    saveReadings(readings.filter((reading) => reading.id !== readingId));
-  }
-
-  return { readings, addReading, updateReading, deleteReading };
+  return { readings, monthToDateReadings, loading, error, refreshReadings, addReading, updateReading, deleteReading: removeReading };
 }

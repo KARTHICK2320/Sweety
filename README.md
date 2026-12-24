@@ -30,6 +30,8 @@ The test suite clears data from `sweety_test` between tests. Do not point `TEST_
 
 ## Configure and run the backend
 
+Start the local PostgreSQL service before starting the API. Confirm that the `sweety` database has been initialized and seeded by following the database setup below.
+
 From the repository root, install backend dependencies, make a private environment file, and open it for editing:
 
 ```powershell
@@ -39,7 +41,7 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-Set `DATABASE_URL` to the `sweety` database and `TEST_DATABASE_URL` to `sweety_test`. Replace `replace_me` with your local PostgreSQL password and set `JWT_SECRET` to a long private value. Keep `.env` local; it is ignored by Git. The other values in `.env.example` are suitable local defaults.
+Set `DATABASE_URL` to the `sweety` database and `TEST_DATABASE_URL` to `sweety_test`. Replace `replace_with_your_postgres_password` in both URLs with your local PostgreSQL password (URL-encode special characters if needed) and set `JWT_SECRET` to a long private value. Set `PORT=3000`, `CORS_ORIGIN=http://localhost:5173`, and `APP_TIMEZONE=Asia/Kolkata`. Keep `.env` local; it is ignored by Git.
 
 On a fresh database, run `db:init` first. The seed script requires the `users` and `readings` tables created by that step; running `db:seed` before initialization fails with `relation "users" does not exist`.
 
@@ -60,15 +62,16 @@ The backend listens at `http://localhost:3000` by default. Keep this terminal op
 
 ## Install and run the frontend
 
-Open a second terminal at the repository root:
+Start the frontend after the backend in a second terminal at the repository root:
 
 ```powershell
 cd sweety-frontend
 npm install
+Copy-Item .env.example .env
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal, normally `http://localhost:5173`.
+The frontend API URL defaults to `http://localhost:3000`; change `VITE_API_URL` in the local `.env` only if the backend is running elsewhere. Open the Vite URL printed in the terminal, normally `http://localhost:5173`.
 
 ## Demo login
 
@@ -77,7 +80,7 @@ The backend seed account is:
 - Email: `demo@sweety.app`
 - Password: `demo1234`
 
-The current frontend still uses local demo authentication and its mock Login accepts `sweety123`. It is not wired to the backend JWT flow yet; see Notes below.
+The frontend uses the backend seed account and JWT login.
 
 ## API endpoints
 
@@ -119,9 +122,21 @@ Backend tests initialize the schema and clear tables in `sweety_test`; they do n
 
 ## Notes and assumptions
 
-- `APP_TIMEZONE` defaults to `Asia/Kolkata`; the backend uses it to decide what “today” means.
-- Registration requires a password of at least 8 characters, matching the existing frontend form.
-- PostgreSQL stores time slots as integers 0–3; the API uses the four readable slot strings listed above.
-- API dates are plain `YYYY-MM-DD` strings. The database stores them as PostgreSQL `DATE` values and the API returns the same string format.
-- The frontend currently uses local demo authentication and browser-stored mock readings. It does not store or send the backend JWT, and its mock Login password is `sweety123`, while the backend seed password is `demo1234`. The custom-range report request also does not send a token. Therefore the existing frontend is not yet fully integrated with this backend; backend protected endpoints correctly require authentication.
-- With more time, I would connect the existing frontend authentication and reading/report services to the API, then verify the integrated flow in a browser. I would also add deployment configuration and security review for production use.
+- Today's date is evaluated using `Asia/Kolkata` (`APP_TIMEZONE` defaults to `Asia/Kolkata`).
+- Empty or whitespace-only glucose values return `"Please enter a glucose value."`.
+- Any other invalid glucose value (including `39`, `601`, `120.5`, and `abc`) returns `"Value must be between 40 and 600 mg/dl."`. Valid values are whole numbers from `40` to `600` inclusive. Both frontend and backend enforce this same rule.
+- Minimum password length enforced by backend registration validation is `8` characters (matching the frontend Register form).
+- Reading slots are stored in PostgreSQL as integers `0` to `3` (`SMALLINT CHECK (slot BETWEEN 0 AND 3)`), while the API exchanges the four readable slot labels (`Morning (fasting)`, `After breakfast`, `After lunch`, `After dinner`).
+- API dates are plain `YYYY-MM-DD` strings stored as PostgreSQL `DATE` values and returned in the same format.
+- The frontend stores its JWT and user profile in `localStorage` only when “Remember me” is selected; otherwise it uses `sessionStorage`. Readings and reports are always loaded from the authenticated API, not stored in browser storage.
+- The application is not currently deployed.
+- With more time, the application could be hosted using managed PostgreSQL, along with deployment configuration and a production security review.
+
+### Optional features implemented
+
+- **Optional:** Pagination on `GET /readings` (`?page=&limit=`, limit `1–100`).
+- **Optional:** Custom Period Report (`GET /reports/range?from=&to=`, inclusive date range up to 366 days).
+- **Optional:** Month-to-date trend line chart rendered below the four Month-to-date statistics boxes.
+- **Optional:** Remember Me login persistence (`localStorage` + 30-day JWT when checked; `sessionStorage` + 1-day JWT otherwise).
+- **Optional:** Light and dark theme toggle.
+- **Optional:** Time-of-day reading slot suggestions on the Readings form.

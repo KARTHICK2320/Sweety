@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import ReadingForm from '../src/components/ReadingForm.jsx';
-import { getTodayDateInIndia, validateGlucoseValue } from '../src/data/mockReadings.js';
+import { getTodayDateInIndia, validateGlucoseValue } from '../src/data/readingData.js';
 
 const selectedDate = getTodayDateInIndia();
 const selectedSlot = 'Morning (fasting)';
@@ -30,8 +30,8 @@ describe('ReadingForm', () => {
 
     expect(screen.getByLabelText('Date')).toBeInTheDocument();
     expect(screen.getByLabelText('Time Slot')).toBeInTheDocument();
-    expect(screen.getByLabelText('Glucose Value (mg/dl)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Glucose value (mg/dl)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update Reading' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
@@ -44,10 +44,20 @@ describe('ReadingForm', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it('shows the required glucose message for a whitespace-only value and does not save', async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderAddReadingForm();
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: '   ' } });
+    await user.click(screen.getByRole('button', { name: 'Add Reading' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a glucose value.');
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it.each([39, 601, 120.5])('rejects glucose value %s in the form', async (value) => {
     const user = userEvent.setup();
     const { onSave } = renderAddReadingForm();
-    fireEvent.change(screen.getByLabelText('Glucose Value (mg/dl)'), { target: { value: String(value) } });
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: String(value) } });
     await user.click(screen.getByRole('button', { name: 'Add Reading' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(glucoseValueError);
@@ -58,10 +68,20 @@ describe('ReadingForm', () => {
     expect(validateGlucoseValue('abc')).toBe(glucoseValueError);
   });
 
+  it('shows the range message for text input and does not save', async () => {
+    const user = userEvent.setup();
+    const { onSave } = renderAddReadingForm();
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: 'abc' } });
+    await user.click(screen.getByRole('button', { name: 'Add Reading' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(glucoseValueError);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it.each([40, 600])('accepts the boundary glucose value %s and saves a number', async (value) => {
     const user = userEvent.setup();
     const { onSave } = renderAddReadingForm();
-    fireEvent.change(screen.getByLabelText('Glucose Value (mg/dl)'), { target: { value: String(value) } });
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: String(value) } });
     await user.click(screen.getByRole('button', { name: 'Add Reading' }));
 
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -74,22 +94,48 @@ describe('ReadingForm', () => {
     const futureDate = new Date(`${selectedDate}T00:00:00Z`);
     futureDate.setUTCDate(futureDate.getUTCDate() + 1);
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: futureDate.toISOString().slice(0, 10) } });
-    fireEvent.change(screen.getByLabelText('Glucose Value (mg/dl)'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: '120' } });
     await user.click(screen.getByRole('button', { name: 'Add Reading' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Date cannot be in the future.');
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('shows an existing duplicate-slot validation message without saving', async () => {
+  it('shows a server duplicate-slot error exactly as returned', async () => {
     const user = userEvent.setup();
-    const existingReading = { id: 'existing', date: selectedDate, slot: selectedSlot, value: 110 };
-    const { onSave } = renderAddReadingForm({ readings: [existingReading] });
-    fireEvent.change(screen.getByLabelText('Glucose Value (mg/dl)'), { target: { value: '120' } });
+    const duplicateMessage = 'You already have a Morning (fasting) reading for this date.';
+    const { onSave } = renderAddReadingForm({ readings: [], initialSlot: 'After breakfast' });
+    onSave.mockRejectedValue(new Error(duplicateMessage));
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: '120' } });
     await user.click(screen.getByRole('button', { name: 'Add Reading' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('You already have a Morning (fasting) reading for this date.');
-    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(duplicateMessage);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a server four-readings-per-day error in the form alert area', async () => {
+    const user = userEvent.setup();
+    const limitMessage = 'You can add only 4 readings per day.';
+    const { onSave } = renderAddReadingForm({ readings: [], initialSlot: 'After breakfast' });
+    onSave.mockRejectedValue(new Error(limitMessage));
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: '120' } });
+    await user.click(screen.getByRole('button', { name: 'Add Reading' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(limitMessage);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables submit and cancel while saving to prevent duplicate submissions', async () => {
+    const user = userEvent.setup();
+    let resolveSave;
+    const { onSave } = renderAddReadingForm();
+    onSave.mockImplementation(() => new Promise((resolve) => { resolveSave = resolve; }));
+    fireEvent.change(screen.getByLabelText('Glucose value (mg/dl)'), { target: { value: '120' } });
+    await user.click(screen.getByRole('button', { name: 'Add Reading' }));
+
+    expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    resolveSave();
   });
 
   it('prefills edit mode and saves the changed value with the existing reading details', async () => {
@@ -98,13 +144,13 @@ describe('ReadingForm', () => {
     const { onSave } = renderEditReadingForm(reading);
     const dateInput = screen.getByLabelText('Date');
     const slotSelect = screen.getByLabelText('Time Slot');
-    const valueInput = screen.getByLabelText('Glucose Value (mg/dl)');
+    const valueInput = screen.getByLabelText('Glucose value (mg/dl)');
 
     expect(dateInput).toHaveValue(selectedDate);
     expect(slotSelect).toHaveValue('After breakfast');
-    expect(valueInput).toHaveValue(140);
+    expect(valueInput).toHaveValue('140');
     fireEvent.change(valueInput, { target: { value: '155' } });
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Update Reading' }));
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith({ ...reading, value: 155 });

@@ -1,14 +1,15 @@
 // This is the Readings dashboard page. It brings the tracker panels together.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import ReadingForm from '../components/ReadingForm.jsx';
 import ReadingCard from '../components/ReadingCard.jsx';
 import ReadingProgress from '../components/ReadingProgress.jsx';
 import RecentReadings from '../components/RecentReadings.jsx';
 import DashboardSummary from '../components/DashboardSummary.jsx';
 import useReadings from '../hooks/useReadings.js';
-import { getTodayDateInIndia, readingSlots } from '../data/mockReadings.js';
+import { getTodayDateInIndia, readingSlots } from '../data/readingData.js';
+import { getCurrentReadingSlot, getSuggestedReadingSlot } from '../data/readingSlotWindows.js';
 import usePageTitle from '../hooks/usePageTitle.js';
 
 function formatDate(dateString) {
@@ -19,22 +20,39 @@ function formatDate(dateString) {
 export default function Readings() {
   const location = useLocation();
   usePageTitle('Readings');
-  const { readings, addReading, updateReading, deleteReading } = useReadings();
   const [selectedDate, setSelectedDate] = useState(getTodayDateInIndia());
   const [readingToEdit, setReadingToEdit] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [initialFormSlot, setInitialFormSlot] = useState('');
+  const [isInitialSlotSuggested, setIsInitialSlotSuggested] = useState(false);
+  const [activeFormSlot, setActiveFormSlot] = useState('');
+  const [deletingReadingId, setDeletingReadingId] = useState(null);
   const [notice, setNotice] = useState(location.state?.notice || '');
+  const formPanelRef = useRef(null);
+  const { readings, monthToDateReadings, loading: isReadingsLoading, error: readingsError, refreshReadings, addReading, updateReading, deleteReading } = useReadings(selectedDate);
   const dayReadings = readings.filter((reading) => reading.date === selectedDate).sort((first, second) => readingSlots.indexOf(first.slot) - readingSlots.indexOf(second.slot));
-  const monthToDateReadings = readings.filter((reading) => reading.date >= `${selectedDate.slice(0, 7)}-01` && reading.date <= selectedDate);
   const isTodaySelected = selectedDate === getTodayDateInIndia();
+  const currentSlot = isTodaySelected ? getCurrentReadingSlot(selectedDate) : '';
   const previousMonthDate = new Date(`${selectedDate}T12:00:00`);
   previousMonthDate.setMonth(previousMonthDate.getMonth() - 1);
   const previousMonthName = previousMonthDate.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
+  useEffect(() => {
+    if (!isFormOpen) return;
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    formPanelRef.current?.scrollIntoView?.({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'nearest' });
+  }, [isFormOpen]);
+
   function handleAddReading(slot = '') {
+    const nextSlot = slot || getSuggestedReadingSlot(selectedDate, readings);
+    if (!nextSlot) {
+      setNotice('All 4 readings are recorded for this date. Use Edit to change one.');
+      return;
+    }
     setReadingToEdit(null);
-    setInitialFormSlot(slot);
+    setInitialFormSlot(nextSlot);
+    setIsInitialSlotSuggested(!slot);
+    setActiveFormSlot(nextSlot);
     setIsFormOpen(true);
     setNotice('');
   }
@@ -42,30 +60,44 @@ export default function Readings() {
   function handleEditReading(reading) {
     setReadingToEdit(reading);
     setInitialFormSlot(reading.slot);
+    setIsInitialSlotSuggested(false);
+    setActiveFormSlot(reading.slot);
     setIsFormOpen(true);
     setNotice('');
   }
 
-  function handleSaveReading(reading) {
+  async function handleSaveReading(reading) {
     if (readingToEdit) {
-      updateReading(reading);
+      await updateReading({ ...reading, id: readingToEdit.id });
       setNotice('Reading updated.');
       setReadingToEdit(null);
     } else {
-      addReading(reading);
-      setNotice('Reading added.');
+      await addReading(reading);
+      setNotice('Reading saved.');
     }
+    setSelectedDate(reading.date);
+    setInitialFormSlot('');
+    setIsInitialSlotSuggested(false);
+    setActiveFormSlot('');
     setIsFormOpen(false);
   }
 
-  function handleDeleteReading(readingId) {
-    if (!window.confirm('Delete this reading?')) return;
-    deleteReading(readingId);
-    if (readingToEdit?.id === readingId) {
-      setReadingToEdit(null);
-      setIsFormOpen(false);
+  async function handleDeleteReading(readingId) {
+    if (deletingReadingId !== null) return;
+    if (!window.confirm('Are you sure you want to delete this reading?')) return;
+    setDeletingReadingId(readingId);
+    try {
+      await deleteReading(readingId);
+      if (readingToEdit?.id === readingId) {
+        setReadingToEdit(null);
+        setIsFormOpen(false);
+      }
+      setNotice('Reading deleted.');
+    } catch (error) {
+      setNotice(error.message || 'We could not delete this reading. Please try again.');
+    } finally {
+      setDeletingReadingId(null);
     }
-    setNotice('Reading deleted.');
   }
 
   function handleDateStep(dayOffset) {
@@ -99,6 +131,7 @@ export default function Readings() {
           {/* This is the Today's Tracker progress panel. */}
           <ReadingProgress readingCount={dayReadings.length} title={isTodaySelected ? "Today's Tracker" : 'Daily Tracker'} />
           {/* This is the feedback message shown after a reading action. */}
+          {readingsError && <p className="status-notice" role="alert">{readingsError}<button className="status-retry-button" type="button" onClick={() => refreshReadings().catch(() => {})}>Retry</button></p>}
           {notice && <p className="status-notice" role="status">{notice}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice('')}>×</button></p>}
 
           {/* These are the four reading cards, one for each Time Slot. */}
@@ -111,27 +144,28 @@ export default function Readings() {
                 onAdd={handleAddReading}
                 onEdit={handleEditReading}
                 onDelete={handleDeleteReading}
+                isHighlighted={isFormOpen && activeFormSlot === slot}
+                isCurrent={currentSlot === slot}
+                isDisabled={isReadingsLoading || Boolean(readingsError) || deletingReadingId !== null}
               />
             ))}
           </section>
 
-          {/* This button opens the form for a new reading. */}
-          <button className="add-reading-button" type="button" onClick={() => handleAddReading()}>
-            <span className="add-reading-icon"><Plus size={21} aria-hidden="true" /></span>
-            <span>Add Reading</span>
-          </button>
+          {dayReadings.length === readingSlots.length && <p className="all-readings-recorded" role="status">All 4 readings are recorded for this date. Use Edit to change one.</p>}
 
           {/* This is the shared add/edit reading form when opened. */}
           {isFormOpen && (
-            <section className="content-panel form-panel add-reading-panel" aria-live="polite">
+            <section ref={formPanelRef} className="content-panel form-panel add-reading-panel">
               <ReadingForm
                 key={readingToEdit?.id || initialFormSlot || 'new-reading'}
                 readings={readings}
                 readingToEdit={readingToEdit}
                 initialDate={selectedDate}
                 initialSlot={initialFormSlot}
+                isSlotSuggested={isInitialSlotSuggested}
                 onSave={handleSaveReading}
-                onCancel={() => { setReadingToEdit(null); setIsFormOpen(false); }}
+                onSlotChange={setActiveFormSlot}
+                onCancel={() => { setReadingToEdit(null); setInitialFormSlot(''); setIsInitialSlotSuggested(false); setActiveFormSlot(''); setIsFormOpen(false); }}
               />
             </section>
           )}

@@ -2,19 +2,9 @@
 
 Node.js, Express and PostgreSQL backend for the Sweety Blood Glucose Tracker assignment. The API uses parameterized SQL through `pg`; it does not use an ORM.
 
-## API contract found in the current frontend
+## Frontend integration
 
-| Method and URL | Request from the current React app | Response used by the current React app | Authentication |
-|---|---|---|---|
-| `POST /auth/register` | No request is made. Register currently creates a local demo session. | No response currently consumed. Backend contract below returns `{token,user:{id,name,email}}`. | Bearer token returned for subsequent requests |
-| `POST /auth/login` | No request is made. Login currently checks the local demo credentials. | No response currently consumed. Backend contract below returns `{token,user}`. | Public |
-| `GET /readings` | No request is made. Readings are loaded and saved by the browser `useReadings` hook. | The hook uses local storage objects with `id`, `date`, string `slot`, and numeric `value`. | Bearer token in the backend contract |
-| `POST /readings`, `PUT /readings/:id`, `DELETE /readings/:id` | No request is made. The form submits to local callbacks. | No API response currently consumed. | Bearer token in the backend contract |
-| `GET /reports?date=YYYY-MM-DD` | No request is made. Daily, Month-to-date and Previous Month reports are calculated from local readings. | Current cards use `highest`, `lowest`, `average`, `count`; the Daily card also lists readings. | Bearer token in the backend contract |
-| `GET /reports/range?from=YYYY-MM-DD&to=YYYY-MM-DD` | This is the only API call currently made. It sends `Accept: application/json` and does not send `Authorization`. | Expects `{from,to,highest,lowest,average,count,readings}`. For non-2xx JSON responses it displays the `message` field; a 401 sends the user to Login. | The route requires a bearer token, so the unchanged current frontend receives 401 here |
-| `GET /health` | No request is made by the frontend. | No response currently consumed. | Public |
-
-The current frontend stores the signed-in demo user's display name and email in `localStorage` under `sweety-demo-user`; the default name is `Demo user`. It does not store a JWT or attach an authorization header. Reading data is stored under `sweety-mock-readings:<email>`. The reading form enforces an 8-character password on Register, so the backend uses the same minimum.
+The React app uses this API for registration, login, readings, and reports. Protected calls send the JWT as a bearer token. `VITE_API_URL` defaults to `http://localhost:3000`; set backend `CORS_ORIGIN` to `http://localhost:5173` for the Vite development server. The frontend keeps the JWT and user profile in local storage only when “Remember me” is selected, and otherwise uses session storage. Reading data remains in PostgreSQL.
 
 ### Backend API responses
 
@@ -46,7 +36,7 @@ Every API error is JSON: `{ "message": "..." }`. Unknown routes return JSON 404.
 
    You can run these statements in pgAdmin's Query Tool connected to the default `postgres` database as well.
 
-2. In this `sweety-backend` folder, copy `.env.example` to `.env`. Put your local PostgreSQL password into both connection URLs. Keep `TEST_DATABASE_URL` pointed at `sweety_test`, not `sweety`. Set a private random `JWT_SECRET`; do not commit `.env`.
+2. In this `sweety-backend` folder, copy `.env.example` to `.env`. Replace `replace_with_your_postgres_password` in both connection URLs with your local PostgreSQL password (URL-encode special characters if needed). Keep `TEST_DATABASE_URL` pointed at `sweety_test`, not `sweety`. Set `JWT_SECRET` to a long random private value, and keep `PORT=3000`, `CORS_ORIGIN=http://localhost:5173`, and `APP_TIMEZONE=Asia/Kolkata`. Do not commit `.env`.
 
 3. From the `sweety-backend` folder, install packages, initialize the schema, then seed the database. **Always run `db:init` before `db:seed` on a fresh database.** The seed script inserts the demo user into the existing `users` table and does not create the schema itself.
 
@@ -87,10 +77,13 @@ Invoke-RestMethod -Uri 'http://localhost:3000/reports' -Headers $headers
 
 ## Notes and assumptions
 
-- The API uses the frontend's string time-slot labels on the wire and integer slot IDs in PostgreSQL.
-- Optional extra: pagination on GET /readings.
-- Optional extra: custom date-range report (max 366 days).
-- The React app in this workspace still uses local demo authentication and local readings, and does not send a bearer token. The backend therefore cannot replace those local paths without frontend changes. The one existing custom-range request also omits the token and will correctly receive 401. The frontend was kept unchanged as requested.
-- The earlier HTML/JSON parse error came from the frontend calling a relative reports URL while Vite served the frontend and had no API proxy configured. Vite's SPA fallback returned `index.html` for that unknown API request. The backend routes here return JSON; a frontend API base/proxy and token wiring would be needed for an integrated run.
-- The frontend's demo password is `sweety123`, while the requested backend seed password is `demo1234`; this is documented rather than changing frontend behavior.
-- With more time, I would add rate limiting, structured request logging with secret redaction, and a frontend-auth integration after the frontend can be changed.
+- Today's date is evaluated using `Asia/Kolkata` (`APP_TIMEZONE` defaults to `Asia/Kolkata`).
+- Empty or whitespace-only glucose values return `"Please enter a glucose value."`. Any other invalid glucose value (including `39`, `601`, `120.5`, and `abc`) returns `"Value must be between 40 and 600 mg/dl."`. Valid values are whole numbers from `40` to `600` inclusive. Both frontend and backend enforce this same rule.
+- Minimum password length enforced by backend registration validation is `8` characters (matching the frontend Register form).
+- The API uses the frontend's string time-slot labels on the wire and integer slot IDs `0` to `3` in PostgreSQL (`SMALLINT CHECK (slot BETWEEN 0 AND 3)`).
+- Optional: pagination on `GET /readings` (`?page=&limit=`, limit `1–100`).
+- Optional: custom date-range report (`GET /reports/range?from=&to=`, inclusive range up to 366 days).
+- The React app sends API requests to `VITE_API_URL` (default `http://localhost:3000`) and expects the Vite origin `http://localhost:5173` in `CORS_ORIGIN` during local development.
+- The frontend uses session storage by default and local storage when “Remember me” is selected. It does not persist reading data in browser storage.
+- The old HTML response happened when Vite received an API request as a relative frontend URL and returned its SPA fallback. The configured absolute API base now sends those requests to Express.
+- The application is not currently deployed. With more time, I would host it using managed PostgreSQL, add rate limiting, and add structured request logging with secret redaction.

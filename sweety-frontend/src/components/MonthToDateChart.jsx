@@ -1,6 +1,6 @@
 // This chart displays each reading in the selected month-to-date period.
 import { sortReportReadings } from '../data/reportRange.js';
-import { readingSlots } from '../data/mockReadings.js';
+import { readingSlots } from '../data/readingData.js';
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const chartViewBox = { width: 740, height: 340 };

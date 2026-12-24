@@ -3,15 +3,17 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BookOpen, ChartNoAxesColumn, LogOut, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import ThemeToggle from '../components/ThemeToggle.jsx';
+import { clearAuthSession, getStoredUser } from '../services/api.js';
 
 export default function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const navigate = useNavigate();
-  const user = JSON.parse(localStorage.getItem('sweety-demo-user') || '{"name":"Demo user"}');
+  const user = getStoredUser();
+  const userName = user?.name?.trim() || 'Sweety user';
 
   function handleLogout() {
-    localStorage.removeItem('sweety-demo-user');
-    navigate('/login');
+    clearAuthSession();
+    navigate('/login', { replace: true });
   }
 
   function closeNavigation() {
@@ -32,8 +34,8 @@ export default function AppLayout() {
           <NavLink to="/reports" onClick={closeNavigation}><ChartNoAxesColumn size={18} aria-hidden="true" /> Reports</NavLink>
         </nav>
         <div className="sidebar-account">
-          <div className="account-avatar" aria-hidden="true">{user.name.trim().charAt(0).toUpperCase()}</div>
-          <div className="sidebar-user-name" title={user.name}>{user.name}</div>
+          <div className="account-avatar" aria-hidden="true">{userName.charAt(0).toUpperCase()}</div>
+          <div className="sidebar-user-name" title={userName}>{userName}</div>
           <button className="sidebar-logout" type="button" onClick={handleLogout}><LogOut size={17} aria-hidden="true" /><span>Logout</span></button>
         </div>
       </aside>
@@ -41,7 +43,7 @@ export default function AppLayout() {
       <div className="dashboard-workspace">
         <header className="topbar">
           <button className="icon-button mobile-menu-button" type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={22} /> : <Menu size={22} />}</button>
-          <span className="topbar-title">Good morning, {user.name}!</span>
+          <span className="topbar-title">Good morning, {userName}!</span>
           <ThemeToggle />
         </header>
         <main className="main-content"><Outlet /></main>
